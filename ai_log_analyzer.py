@@ -46,11 +46,11 @@ def analyze_test_failure(
     clean_log = sanitize_logs(raw_error_log)
     clean_dom = sanitize_logs(dom_snippet)
 
-    # Демо-режим для CI/CD без платных API-ключей
-    if os.getenv("DEMO_MODE") == "true":
+    # Автоматический демо-режим для CI/CD без платных API-ключей
+    if os.getenv("DEMO_MODE", "").lower() == "true":
         return FailureAnalysis(
             category=FailureCategory.LOCATOR_CHANGED,
-            confidence=94,
+            confidence=95,
             root_cause="Тест ожидает элемент [data-testid='submit-transfer-btn'], но в DOM у кнопки изменился селектор на id='btn-confirm-payment'.",
             suggested_fix="Обновить локатор кнопки подтверждения перевода в Page Object или вернуть атрибут data-testid.",
             is_flaky_candidate=False,
