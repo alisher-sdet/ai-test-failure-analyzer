@@ -3,6 +3,8 @@ import re
 from enum import Enum
 from pydantic import BaseModel, Field
 from openai import OpenAI
+from google import genai
+from google.genai import types
 
 
 # 1. Строгая схема ответа (защита от "воды" и галлюцинаций)
@@ -39,14 +41,14 @@ def sanitize_logs(raw_log: str) -> str:
     return log[-4000:]
 
 
-# 3. Основная функция анализа
+# 3. Основная функция анализа (поддержка Demo, Google Gemini SDK и OpenAI/Ollama)
 def analyze_test_failure(
     test_name: str, raw_error_log: str, dom_snippet: str = ""
 ) -> FailureAnalysis:
     clean_log = sanitize_logs(raw_error_log)
     clean_dom = sanitize_logs(dom_snippet)
 
-    # Автоматический демо-режим для CI/CD без платных API-ключей
+    # Режим 1: Автоматический демо-режим для CI/CD без платных API-ключей
     if os.getenv("DEMO_MODE", "").lower() == "true":
         return FailureAnalysis(
             category=FailureCategory.LOCATOR_CHANGED,
@@ -55,14 +57,6 @@ def analyze_test_failure(
             suggested_fix="Обновить локатор кнопки подтверждения перевода в Page Object или вернуть атрибут data-testid.",
             is_flaky_candidate=False,
         )
-
-    client = OpenAI(
-        api_key=os.getenv("OPENAI_API_KEY", "ollama"),
-        base_url=os.getenv("LLM_BASE_URL", "https://openai.com"),
-    )
-
-    clean_log = sanitize_logs(raw_error_log)
-    clean_dom = sanitize_logs(dom_snippet)
 
     prompt = f"""
     Ты — Senior SDET. Проанализируй падение автотеста и определи точную корневую причину.
@@ -81,6 +75,29 @@ def analyze_test_failure(
     {clean_dom}
     """
 
+    # Режим 2: Google Gemini через официальный SDK (поддерживает ключи AQ. и AIza)
+    gemini_key = os.getenv("GEMINI_API_KEY", "")
+    openai_key = os.getenv("OPENAI_API_KEY", "")
+    if gemini_key or openai_key.startswith(("AQ.", "AIza")):
+        gemini_client = genai.Client(api_key=gemini_key or openai_key)
+        response = gemini_client.models.generate_content(
+            model=os.getenv("LLM_MODEL", "gemini-3.8-flash"),
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction="Отвечай кратко, технически точно, на русском языке.",
+                response_mime_type="application/json",
+                response_schema=FailureAnalysis,
+                temperature=0.1,
+            ),
+        )
+        return response.parsed
+
+    # Режим 3: OpenAI API или локальная Ollama
+    client = OpenAI(
+        api_key=openai_key or "ollama",
+        base_url=os.getenv("LLM_BASE_URL", "https://openai.com"),
+    )
+
     response = client.beta.chat.completions.parse(
         model=os.getenv("LLM_MODEL", "gpt-4o-mini"),
         messages=[
@@ -91,7 +108,7 @@ def analyze_test_failure(
             {"role": "user", "content": prompt},
         ],
         response_format=FailureAnalysis,
-        temperature=0.1,  # Минимальная температура для стабильности ответов
+        temperature=0.1,
     )
 
     return response.choices[0].message.parsed

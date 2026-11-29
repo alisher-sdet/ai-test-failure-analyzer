@@ -1,3 +1,4 @@
 openai
 pydantic
 pytest
+google-genaigoogle-genai
