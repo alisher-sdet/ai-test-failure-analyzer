@@ -53,14 +53,60 @@ def analyze_test_failure(
     clean_log = sanitize_logs(raw_error_log)
     clean_dom = sanitize_logs(dom_snippet)
 
-    # Вспомогательная функция для демо-режима и fallback при 503
+    # Rule-based (эвристический) анализатор для демо-режима и резервного отката (fallback)
+
     def _fallback_report(mode_label: str) -> FailureAnalysis:
+        log_lower = clean_log.lower()
+
+        if any(
+            err in log_lower for err in ["500", "502", "503", "internal server error"]
+        ):
+            return FailureAnalysis(
+                category=FailureCategory.PRODUCT_BUG,
+                confidence=85,
+                root_cause="Сервер вернул критическую ошибку 5xx при обработке запроса.",
+                suggested_fix="Проверить логи бэкенд-сервиса и завести баг-репорт на команду разработки.",
+                is_flaky_candidate=False,
+                analyzed_by=mode_label,
+            )
+        if any(
+            err in log_lower
+            for err in ["econnrefused", "connectionerror", "network", "dns"]
+        ):
+            return FailureAnalysis(
+                category=FailureCategory.INFRA_TIMEOUT,
+                confidence=85,
+                root_cause="Сбой сетевого соединения или недоступность тестового стенда / БД.",
+                suggested_fix="Проверить доступность окружения и перезапустить упавший джоб в CI.",
+                is_flaky_candidate=True,
+                analyzed_by=mode_label,
+            )
+        if any(
+            err in log_lower
+            for err in [
+                "401",
+                "403",
+                "unauthorized",
+                "forbidden",
+                "invalid credentials",
+            ]
+        ):
+            return FailureAnalysis(
+                category=FailureCategory.TEST_DATA_ISSUE,
+                confidence=80,
+                root_cause="Ошибка авторизации или доступа при использовании тестовых учётных данных.",
+                suggested_fix="Проверить актуальность токена, пароля и прав тестового пользователя.",
+                is_flaky_candidate=False,
+                analyzed_by=mode_label,
+            )
+
+        # По умолчанию для TimeoutError / NoSuchElement / Locator
         return FailureAnalysis(
             category=FailureCategory.LOCATOR_CHANGED,
-            confidence=95,
-            root_cause="Тест ожидает элемент [data-testid='submit-transfer-btn'], но в DOM у кнопки изменился селектор на id='btn-confirm-payment'.",
-            suggested_fix="Обновить локатор кнопки подтверждения перевода в Page Object или вернуть атрибут data-testid.",
-            is_flaky_candidate=False,
+            confidence=80,
+            root_cause="Элемент не найден или не стал кликабельным за отведённое время (Timeout / NoSuchElement).",
+            suggested_fix="Сверить селектор в Page Object с актуальным DOM-деревом или проверить время рендера страницы.",
+            is_flaky_candidate=True,
             analyzed_by=mode_label,
         )
 
