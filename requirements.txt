@@ -1,4 +1,5 @@
 openai
 pydantic
 pytest
-google-genaigoogle-genai
+google-genai
+python-dotenv
