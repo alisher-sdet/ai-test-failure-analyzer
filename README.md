@@ -1,11 +1,6 @@
 # AI Test Failure Analyzer (CI/CD Triage Assistant)
 
-![Python](https://shields.io)
-![Pydantic](https://shields.io)
-![Security](https://shields.io)
-![CI](https://shields.io)
-
-Инструмент для автоматической первичной диагностики (triage) упавших UI и API автотестов в CI/CD пайплайнах с использованием LLM. Разработан с учётом требований информационной безопасности (финтех/банкинг): встроенная очистка чувствительных данных и поддержка локальных моделей.
+Инструмент для автоматической первичной диагностики (triage) упавших UI и API автотестов в CI/CD пайплайнах с использованием LLM. Разработан с учётом требований информационной безопасности (финтех/банкинг): встроенная очистка чувствительных данных, поддержка локальных моделей и каскадная отказоустойчивость.
 
 ## Решаемая проблема
 
@@ -19,19 +14,20 @@
 ## Ключевые особенности
 
 1. **PII & Secrets Masking (Безопасность данных):** перед отправкой логов во внешний API регулярные выражения автоматически маскируют Bearer/JWT-токены, номера банковских карт и email-адреса.
-2. **Строгий формат ответа (Structured Outputs):** использование `Pydantic` гарантирует предсказуемый JSON-ответ с оценкой уверенности (`confidence`) и флагом потенциального `flaky`-теста.
-3. **Гибкость подключения (Cloud / On-Premise):** благодаря совместимости с OpenAI SDK инструмент работает как с облачными моделями (`gpt-4o-mini`), так и с полностью локальными LLM в закрытом контуре через **Ollama** (`qwen2.5-coder`, `llama3`).
-4. **Интеграция в CI/CD:** готовый workflow для GitHub Actions выводит результат анализа в `Job Summary` сразу после завершения прогона.
+2. **Мультипровайдерность (Cloud & On-Premise):** поддержка **Google Gemini** (через официальный `google-genai` SDK), **OpenAI API** и полностью локальных моделей в закрытом контуре через **Ollama** (`qwen2.5-coder`, `gemma3`).
+3. **Каскадная отказоустойчивость (Graceful Degradation):** при недоступности облачного API (например, 503/таймаут) анализатор автоматически переключается на локальную модель **Ollama**, а в изолированной CI-среде — на встроенный **Rule-Based (эвристический) парсер** ошибок, не блокируя пайплайн.
+4. **Строгий формат ответа (Structured Outputs):** использование `Pydantic` гарантирует предсказуемый JSON-ответ с оценкой уверенности (`confidence`), именем обработавшей модели и флагом потенциального `flaky`-теста.
+5. **Интеграция в CI/CD:** готовый workflow для GitHub Actions прогоняет unit-тесты безопасности и выводит результат анализа в `Job Summary`.
 
 ## Структура проекта
 
 ```text
 ├── .github/workflows/
-│   └── ci.yml               # Пайплайн запуска и публикации AI-отчёта
+│   └── ci.yml               # Пайплайн запуска unit-тестов и публикации AI-отчёта
 ├── tests/
-│   └── test_sanitizer.py    # Unit-тесты проверки маскирования персональных данных
-├── ai_log_analyzer.py       # Основной модуль анализа и санитайзер логов
-├── requirements.txt         # Зависимости (openai, pydantic, pytest)
+│   └── test_sanitizer.py    # Unit-тесты маскирования персональных данных и Pydantic-схем
+├── ai_log_analyzer.py       # Основной модуль анализа, санитайзер и каскадный fallback
+├── requirements.txt         # Зависимости (google-genai, openai, pydantic, pytest, python-dotenv)
 └── README.md
 ```
 
@@ -42,22 +38,33 @@
 ```bash
 git clone https://github.com
 cd ai-test-failure-analyzer
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Запуск с локальной моделью (Ollama — без передачи данных в сеть)
+### 2. Настройка через `.env` или переменные окружения
+
+**Вариант А: Облачный Google Gemini (через `google-genai` SDK)**
 
 ```bash
-export LLM_BASE_URL="http://localhost:11434/v1"
-export LLM_MODEL="qwen2.5-coder"
+export GEMINI_API_KEY="ваш_ключ"
+export LLM_MODEL="gemini-3.8-flash"
 python ai_log_analyzer.py
 ```
 
-### 3. Запуск с OpenAI API
+**Вариант Б: Локальная модель через Ollama (закрытый контур, без выхода в сеть)**
 
 ```bash
-export OPENAI_API_KEY="sk-..."
-export LLM_MODEL="gpt-4o-mini"
+export LLM_BASE_URL="http://localhost:11434/v1"
+export LLM_MODEL="qwen2.5-coder:latest"
+python ai_log_analyzer.py
+```
+
+**Вариант В: Оффлайн Rule-Based режим (для CI без API-ключей)**
+
+```bash
+export DEMO_MODE="true"
 python ai_log_analyzer.py
 ```
 
@@ -65,8 +72,9 @@ python ai_log_analyzer.py
 
 ```text
 === AI ОТЧЁТ О ПАДЕНИИ ТЕСТА ===
-Категория:   LOCATOR_CHANGED (уверенность: 95%)
-Flaky-тест:  Нет
-Причина:     Тест ожидает элемент с атрибутом data-testid='submit-transfer-btn', однако в актуальном DOM-фрагменте кнопка имеет id='btn-confirm-payment'.
-Что делать:  Обновить локатор кнопки подтверждения перевода в Page Object или вернуть атрибут data-testid во фронтенде.
+Модель/режим: Google GenAI (gemini-3.8-flash)
+Категория:    LOCATOR_CHANGED (уверенность: 98%)
+Flaky-тест:   Нет
+Причина:      Элемент с локатором [data-testid='submit-transfer-btn'] не найден в DOM из-за отсутствия атрибута data-testid у кнопки подтверждения перевода. В актуальной верстке кнопка содержит только id='btn-confirm-payment'.
+Что делать:   Восстановить атрибут data-testid='submit-transfer-btn' на кнопке в коде компонента или обновить локатор в автотесте на актуальный (#btn-confirm-payment).
 ```
