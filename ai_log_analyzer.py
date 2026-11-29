@@ -151,11 +151,7 @@ def analyze_test_failure(
             result = response.parsed
             result.analyzed_by = f"Google GenAI ({model_name})"
             return result
-        # except Exception as e:
-        #     print(
-        #         f"[WARN] Cloud Gemini API временно недоступен ({e}), переключаюсь на fallback-анализ...\n"
-        #     )
-        #     return _fallback_report(f"fallback-mode (Gemini {model_name} unavailable)")
+
         except Exception as e:
             print(
                 f"[WARN] Cloud Gemini API временно недоступен ({e}), пробую локальную Ollama...\n"
@@ -181,7 +177,9 @@ def analyze_test_failure(
                 result.analyzed_by = "Ollama Local fallback (qwen2.5-coder:latest)"
                 return result
             except Exception:
-                return _fallback_report(f"static-fallback (Cloud & Local unavailable)")
+                return _fallback_report(
+                    f"rule-based-fallback (Cloud & Local unavailable)"
+                )
 
     # Режим 3: OpenAI API или локальная Ollama
     model_name = os.getenv("LLM_MODEL", "gpt-4o-mini")
