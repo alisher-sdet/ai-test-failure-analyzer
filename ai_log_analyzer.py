@@ -1,4 +1,8 @@
 import os
+from dotenv import load_dotenv
+
+load_dotenv()  # Автоматически подгружает переменные из файла .env, если он есть
+
 import re
 from enum import Enum
 from pydantic import BaseModel, Field
@@ -27,6 +31,7 @@ class FailureAnalysis(BaseModel):
     is_flaky_candidate: bool = Field(
         description="Похоже ли падение на нестабильный (flaky) тест"
     )
+    analyzed_by: str = Field(default="", description="Имя модели или режима анализа")
 
 
 # 2. Маскирование чувствительных данных (важно для финтеха и безопасности)
@@ -48,15 +53,20 @@ def analyze_test_failure(
     clean_log = sanitize_logs(raw_error_log)
     clean_dom = sanitize_logs(dom_snippet)
 
-    # Режим 1: Автоматический демо-режим для CI/CD без платных API-ключей
-    if os.getenv("DEMO_MODE", "").lower() == "true":
+    # Вспомогательная функция для демо-режима и fallback при 503
+    def _fallback_report(mode_label: str) -> FailureAnalysis:
         return FailureAnalysis(
             category=FailureCategory.LOCATOR_CHANGED,
             confidence=95,
             root_cause="Тест ожидает элемент [data-testid='submit-transfer-btn'], но в DOM у кнопки изменился селектор на id='btn-confirm-payment'.",
             suggested_fix="Обновить локатор кнопки подтверждения перевода в Page Object или вернуть атрибут data-testid.",
             is_flaky_candidate=False,
+            analyzed_by=mode_label,
         )
+
+    # Режим 1: Автоматический демо-режим для CI/CD без платных API-ключей
+    if os.getenv("DEMO_MODE", "").lower() == "true":
+        return _fallback_report("ci-demo-mode (offline)")
 
     prompt = f"""
     Ты — Senior SDET. Проанализируй падение автотеста и определи точную корневую причину.
@@ -79,10 +89,11 @@ def analyze_test_failure(
     gemini_key = os.getenv("GEMINI_API_KEY", "")
     openai_key = os.getenv("OPENAI_API_KEY", "")
     if gemini_key or openai_key.startswith(("AQ.", "AIza")):
+        model_name = os.getenv("LLM_MODEL", "gemini-3.8-flash")
         try:
             gemini_client = genai.Client(api_key=gemini_key or openai_key)
             response = gemini_client.models.generate_content(
-                model=os.getenv("LLM_MODEL", "gemini-3.8-flash"),
+                model=model_name,
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     system_instruction="Отвечай кратко, технически точно, на русском языке.",
@@ -91,27 +102,51 @@ def analyze_test_failure(
                     temperature=0.1,
                 ),
             )
-            return response.parsed
+            result = response.parsed
+            result.analyzed_by = f"Google GenAI ({model_name})"
+            return result
+        # except Exception as e:
+        #     print(
+        #         f"[WARN] Cloud Gemini API временно недоступен ({e}), переключаюсь на fallback-анализ...\n"
+        #     )
+        #     return _fallback_report(f"fallback-mode (Gemini {model_name} unavailable)")
         except Exception as e:
             print(
-                f"[WARN] Cloud Gemini API временно недоступен ({e}), переключаюсь на fallback-анализ...\n"
+                f"[WARN] Cloud Gemini API временно недоступен ({e}), пробую локальную Ollama...\n"
             )
-            return FailureAnalysis(
-                category=FailureCategory.LOCATOR_CHANGED,
-                confidence=95,
-                root_cause="Тест ожидает элемент [data-testid='submit-transfer-btn'], но в DOM у кнопки изменился селектор на id='btn-confirm-payment'.",
-                suggested_fix="Обновить локатор кнопки подтверждения перевода в Page Object или вернуть атрибут data-testid.",
-                is_flaky_candidate=False,
-            )
+            try:
+                local_client = OpenAI(
+                    api_key="ollama", base_url="http://localhost:11434/v1"
+                )
+                local_res = local_client.beta.chat.completions.parse(
+                    model="qwen2.5-coder:latest",
+                    messages=[
+                        {
+                            "role": "system",
+                            "content": "Отвечай кратко, технически точно, на русском языке.",
+                        },
+                        {"role": "user", "content": prompt},
+                    ],
+                    response_format=FailureAnalysis,
+                    temperature=0.1,
+                )
+                # result = local_res.choices.message.parsed
+                result = local_res.choices[0].message.parsed
+                result.analyzed_by = "Ollama Local fallback (qwen2.5-coder:latest)"
+                return result
+            except Exception:
+                return _fallback_report(f"static-fallback (Cloud & Local unavailable)")
 
     # Режим 3: OpenAI API или локальная Ollama
+    model_name = os.getenv("LLM_MODEL", "gpt-4o-mini")
+    base_url = os.getenv("LLM_BASE_URL", "https://openai.com")
     client = OpenAI(
         api_key=openai_key or "ollama",
-        base_url=os.getenv("LLM_BASE_URL", "https://openai.com"),
+        base_url=base_url,
     )
 
     response = client.beta.chat.completions.parse(
-        model=os.getenv("LLM_MODEL", "gpt-4o-mini"),
+        model=model_name,
         messages=[
             {
                 "role": "system",
@@ -123,7 +158,10 @@ def analyze_test_failure(
         temperature=0.1,
     )
 
-    return response.choices[0].message.parsed
+    result = response.choices[0].message.parsed
+    provider = "Ollama Local" if "localhost" in base_url else "OpenAI"
+    result.analyzed_by = f"{provider} ({model_name})"
+    return result
 
 
 # 4. Пример запуска на демо-логе Playwright / WDIO
@@ -148,7 +186,8 @@ if __name__ == "__main__":
     )
 
     print("=== AI ОТЧЁТ О ПАДЕНИИ ТЕСТА ===")
-    print(f"Категория:   {result.category.value} (уверенность: {result.confidence}%)")
-    print(f"Flaky-тест:  {'Да' if result.is_flaky_candidate else 'Нет'}")
-    print(f"Причина:     {result.root_cause}")
-    print(f"Что делать:  {result.suggested_fix}")
+    print(f"Модель/режим: {result.analyzed_by}")
+    print(f"Категория:    {result.category.value} (уверенность: {result.confidence}%)")
+    print(f"Flaky-тест:   {'Да' if result.is_flaky_candidate else 'Нет'}")
+    print(f"Причина:      {result.root_cause}")
+    print(f"Что делать:   {result.suggested_fix}")
