@@ -40,4 +40,4 @@ jobs:
             echo '```text'
             cat ai_report.txt
             echo '```'
-          } >> "$SUMMARY_FILE"
+          } >> "$GITHUB_STEP_SUMMARY"
