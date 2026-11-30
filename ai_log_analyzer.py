@@ -208,30 +208,30 @@ def analyze_test_failure(
     return result
 
 
-# 4. Пример запуска на демо-логе Playwright / WDIO
-if __name__ == "__main__":
-    sample_error = """
-    Test: test_transfer_money_between_cards
-    Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secretpayload
-    Card: 4276 3800 1234 5678
-    playwright._impl._errors.TimeoutError: Locator.click: Timeout 10000ms exceeded.
-    Call log:
-      - waiting for locator("[data-testid='submit-transfer-btn']")
-    """
+# # 4. Пример запуска на демо-логе Playwright / WDIO
+# if __name__ == "__main__":
+#     sample_error = """
+#     Test: test_transfer_money_between_cards
+#     Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secretpayload
+#     Card: 4276 3800 1234 5678
+#     playwright._impl._errors.TimeoutError: Locator.click: Timeout 10000ms exceeded.
+#     Call log:
+#       - waiting for locator("[data-testid='submit-transfer-btn']")
+#     """
 
-    sample_dom = """
-    <div class="transfer-footer">
-        <button id="btn-confirm-payment" class="btn-primary">Подтвердить перевод</button>
-    </div>
-    """
+#     sample_dom = """
+#     <div class="transfer-footer">
+#         <button id="btn-confirm-payment" class="btn-primary">Подтвердить перевод</button>
+#     </div>
+#     """
 
-    result = analyze_test_failure(
-        "test_transfer_money_between_cards", sample_error, sample_dom
-    )
+#     result = analyze_test_failure(
+#         "test_transfer_money_between_cards", sample_error, sample_dom
+#     )
 
-    print("=== AI ОТЧЁТ О ПАДЕНИИ ТЕСТА ===")
-    print(f"Модель/режим: {result.analyzed_by}")
-    print(f"Категория:    {result.category.value} (уверенность: {result.confidence}%)")
-    print(f"Flaky-тест:   {'Да' if result.is_flaky_candidate else 'Нет'}")
-    print(f"Причина:      {result.root_cause}")
-    print(f"Что делать:   {result.suggested_fix}")
+#     print("=== AI ОТЧЁТ О ПАДЕНИИ ТЕСТА ===")
+#     print(f"Модель/режим: {result.analyzed_by}")
+#     print(f"Категория:    {result.category.value} (уверенность: {result.confidence}%)")
+#     print(f"Flaky-тест:   {'Да' if result.is_flaky_candidate else 'Нет'}")
+#     print(f"Причина:      {result.root_cause}")
+#     print(f"Что делать:   {result.suggested_fix}")

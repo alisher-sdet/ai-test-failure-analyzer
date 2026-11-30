@@ -50,7 +50,7 @@ pip install -r requirements.txt
 ```bash
 export GEMINI_API_KEY="ваш_ключ"
 export LLM_MODEL="gemini-3.8-flash"
-python ai_log_analyzer.py
+python cli.py
 ```
 
 **Вариант Б: Локальная модель через Ollama (закрытый контур, без выхода в сеть)**
@@ -58,14 +58,14 @@ python ai_log_analyzer.py
 ```bash
 export LLM_BASE_URL="http://localhost:11434/v1"
 export LLM_MODEL="qwen2.5-coder:latest"
-python ai_log_analyzer.py
+python cli.py
 ```
 
 **Вариант В: Оффлайн Rule-Based режим (для CI без API-ключей)**
 
 ```bash
 export DEMO_MODE="true"
-python ai_log_analyzer.py
+python cli.py
 ```
 
 ## Пример вывода в консоли и CI
