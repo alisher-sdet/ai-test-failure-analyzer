@@ -1,0 +1,3 @@
+Error: Timeout 15000ms exceeded while waiting for selector "button#submit-loan-request"
+    at LoanPage.submitApplication (/app/pages/LoanPage.ts:48:19)
+    at Context.<anonymous> (/app/tests/e2e/test_loan_apply.spec.ts:22:9)

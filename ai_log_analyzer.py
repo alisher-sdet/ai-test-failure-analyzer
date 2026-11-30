@@ -137,7 +137,12 @@ def analyze_test_failure(
     if gemini_key or openai_key.startswith(("AQ.", "AIza")):
         model_name = os.getenv("LLM_MODEL", "gemini-3.8-flash")
         try:
-            gemini_client = genai.Client(api_key=gemini_key or openai_key)
+            gemini_client = genai.Client(
+                api_key=gemini_key or openai_key,
+                http_options=types.HttpOptions(
+                    timeout=15000
+                ),  # таймаут 15 секунд (в миллисекундах)
+            )
             response = gemini_client.models.generate_content(
                 model=model_name,
                 contents=prompt,

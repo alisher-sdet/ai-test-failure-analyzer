@@ -1,0 +1,5 @@
+FAILED tests/api/test_user_login.py::test_user_login - AssertionError: Expected HTTP 200, got 502 Bad Gateway
+Request: POST https://api.bank-demo.uz/v1/auth/login
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.real_secret_token_here
+Body: {"phone": "+998901234567", "email": "client@bank.uz"}
+Response: {"error": "Upstream auth-service connection refused on port 8084", "trace_id": "9f82a1b"}

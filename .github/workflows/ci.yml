@@ -33,7 +33,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           LLM_MODEL: "gemini-3.8-flash"
           DEMO_MODE: ${{ secrets.GEMINI_API_KEY == '' && secrets.OPENAI_API_KEY == '' && 'true' || 'false' }}
-        run: python cli.py > ai_report.txt
+        run: python cli.py --dir artifacts/ > ai_report.txt
 
       - name: Publish AI Triage Report to Job Summary
         run: |
