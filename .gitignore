@@ -11,3 +11,4 @@ artifacts/*.log
 artifacts/*.html
 artifacts/*.xml
 artifacts/*.png
+docs/

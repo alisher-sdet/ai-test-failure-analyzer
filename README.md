@@ -1,10 +1,10 @@
-# AI Test Failure Analyzer (CI/CD Triage Assistant)
+# AI Test Failure Analyzer (Zero-Egress CI/CD Triage Assistant)
 
-Инструмент для автоматической первичной диагностики (triage) упавших UI и API автотестов в CI/CD пайплайнах с использованием LLM. Разработан с учётом требований информационной безопасности (финтех/банкинг): встроенная очистка чувствительных данных, поддержка локальных моделей и каскадная отказоустойчивость.
+Инструмент для автоматической первичной диагностики (triage) упавших UI, API и мобильных автотестов в CI/CD пайплайнах с использованием LLM. Разработан с учётом строгих банковских требований информационной безопасности (**Fail-Closed / Zero-Egress по умолчанию**, централизованная DLP-маскировка и каскадная отказоустойчивость).
 
 ## Решаемая проблема
 
-При поддержке больших наборов E2E и мобильных тестов (Playwright, WebdriverIO, Appium) значительная часть времени QA-инженера уходит на ручной разбор ночных прогонов в CI. Данный инструмент перехватывает стектрейс и фрагмент DOM/ответа API при падении теста и классифицирует сбой:
+При поддержке больших наборов E2E и мобильных тестов (WebdriverIO, Appium, Pytest, Playwright) значительная часть времени QA-инженера уходит на ручной разбор ночных прогонов в CI. Данный инструмент перехватывает стектрейс и фрагмент DOM/XML/ответа API при падении теста и классифицирует сбой:
 
 - `PRODUCT_BUG` — ошибка бизнес-логики или сбой бэкенда (5xx).
 - `LOCATOR_CHANGED` — изменение вёрстки или атрибутов элементов в UI.
@@ -13,25 +13,29 @@
 
 ## Ключевые особенности
 
-1. **PII & Secrets Masking (Безопасность данных):** перед отправкой логов во внешний API регулярные выражения автоматически маскируют Bearer/JWT-токены, номера банковских карт и email-адреса.
-2. **Мультипровайдерность (Cloud & On-Premise):** поддержка **Google Gemini** (через официальный `google-genai` SDK), **OpenAI API** и полностью локальных моделей в закрытом контуре через **Ollama** (`qwen2.5-coder`, `gemma3`).
-3. **Каскадная отказоустойчивость (Graceful Degradation):** при недоступности облачного API (например, 503/таймаут) анализатор автоматически переключается на локальную модель **Ollama**, а в изолированной CI-среде — на встроенный **Rule-Based (эвристический) парсер** ошибок, не блокируя пайплайн.
-4. **Пакетный и одиночный CLI-интерфейс (`cli.py`):** умеет разбирать как отдельные файлы логов и DOM (`--log`, `--dom`), так и целую директорию артефактов CI/CD (`--dir artifacts/`) с автоматическим сопоставлением парных файлов (`*.log` + `*.html`/`*.xml`).
-5. **Строгий формат ответа (Structured Outputs):** использование `Pydantic` гарантирует предсказуемый JSON-ответ с оценкой уверенности (`confidence`), именем обработавшей модели и флагом потенциального `flaky`-теста.
+1. **Zero-Egress by Default (Безопасный дефолт / Fail-Closed):** по умолчанию запрещает обращение к внешним облачным LLM API и работает исключительно через локальный эндпоинт (**Ollama** `http://localhost:11434/v1`). Выход в облако разрешается только при явной передаче флага `--allow-cloud`.
+2. **Централизованный Pre-LLM и Post-LLM DLP Gate (`dlp_sanitizer.py`):** регулярные выражения маскируют Bearer/JWT-токены, банковские карты (включая Uzcard `8600` и Humo `9860` с пробелами/дефисами), номера телефонов (`+998`), 14-значный ПИНФЛ, email-адреса, пароли, OTP и CVV как до отправки промпта в модель, так и в итоговом отчёте.
+3. **Мультипровайдерность и каскадная отказоустойчивость (Graceful Degradation):** поддержка локальных моделей (**Ollama**: `qwen2.5-coder`, `gemma3`), корпоративных OpenAI-совместимых GPU-серверов, **Google Gemini** (`google-genai` SDK) и встроенного **Rule-Based (эвристического) парсера** ошибок при недоступности LLM.
+4. **Пакетный и одиночный CLI-интерфейс (`cli.py`):** разбирает как отдельные файлы логов и DOM/XML (`--log`, `--dom`), так и целую директорию артефактов CI/CD (`--dir artifacts/`) с автоматическим сопоставлением парных файлов (`*.log` + `*.html`/`*.xml`).
+5. **Строгий формат ответа (Structured Outputs):** использование `Pydantic` гарантирует предсказуемый формат ответа с оценкой уверенности (`confidence`), именем обработавшей модели/режима и флагом потенциального `flaky`-теста.
 
 ## Структура проекта
 
 ```text
+ai-test-failure-analyzer/
 ├── .github/workflows/
-│   └── ci.yml               # Пайплайн запуска unit-тестов и пакетного AI-анализа
-├── artifacts/               # Примеры логов ошибок и слепков DOM для CI/CD
+│   └── ci.yml               # Пайплайн запуска unit-тестов и Zero-Egress AI-анализа
+├── artifacts/               # Примеры логов ошибок и слепков DOM для демо-запуска
 │   ├── test_loan_apply.html
 │   ├── test_loan_apply.log
 │   └── test_user_login.log
 ├── tests/
-│   └── test_sanitizer.py    # Unit-тесты маскирования персональных данных и Pydantic-схем
-├── ai_log_analyzer.py       # Ядро анализатора: санитайзер, LLM-клиенты и каскадный fallback
+│   ├── test_sanitizer.py    # Unit-тесты маскирования данных и Pydantic-схем
+│   └── test_dlp_sanitizer.py# Unit-тесты банковских DLP-паттернов (Uzcard/Humo, ПИНФЛ, OTP)
+├── ai_log_analyzer.py       # Ядро анализатора: LLM-клиенты и каскадный fallback
 ├── cli.py                   # CLI-утилита для одиночного и пакетного запуска (--dir / --log / --dom)
+├── dlp_sanitizer.py         # Централизованный DLP-модуль маскировки чувствительных данных
+├── pytest.ini               # Конфигурация Pytest
 ├── requirements.txt         # Зависимости (google-genai, openai, pydantic, pytest, python-dotenv)
 └── README.md
 ```
@@ -41,9 +45,9 @@
 ### 1. Установка
 
 ```bash
-git clone https://github.com/alisher-sdet/ai-test-failure-analyzer
+git clone https://github.com
 cd ai-test-failure-analyzer
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
@@ -51,40 +55,17 @@ pip install -r requirements.txt
 ### 2. Варианты запуска CLI
 
 ```bash
-# Пакетный разбор всех упавших тестов из папки артефактов CI
-python cli.py --dir artifacts/
+# Режим 1: Строгий Zero-Egress по умолчанию (только локальная Ollama, без выхода в облако)
+LLM_MODEL="qwen2.5-coder:latest" python cli.py --dir artifacts/
 
-# Одиночный анализ UI-падения (лог + слепок HTML/XML)
-python cli.py --test "test_loan_apply" --log artifacts/test_loan_apply.log --dom artifacts/test_loan_apply.html
+# Режим 2: Точечный анализ одного падения (лог + слепок HTML/XML)
+LLM_MODEL="qwen2.5-coder:latest" python cli.py --test "test_loan_apply" --log artifacts/test_loan_apply.log --dom artifacts/test_loan_apply.html
 
-# Одиночный анализ API-падения (только лог ошибки)
-python cli.py --test "test_user_login" --log artifacts/test_user_login.log
-```
+# Режим 3: Облачный Google Gemini / OpenAI (требует явного флага --allow-cloud)
+GEMINI_API_KEY="ваш_ключ" LLM_MODEL="gemini-3.0-flash" python cli.py --allow-cloud --dir artifacts/
 
-### 3. Выбор провайдера модели (`.env` или переменные окружения)
-
-**Вариант А: Облачный Google Gemini (через `google-genai` SDK)**
-
-```bash
-export GEMINI_API_KEY="ваш_ключ"
-export LLM_MODEL="gemini-3.8-flash"
-python cli.py --dir artifacts/
-```
-
-**Вариант Б: Локальная модель через Ollama (закрытый контур, без выхода в сеть)**
-
-```bash
-export GEMINI_API_KEY=""
-export LLM_BASE_URL="http://localhost:11434/v1"
-export LLM_MODEL="qwen2.5-coder:latest"
-python cli.py --dir artifacts/
-```
-
-**Вариант В: Оффлайн Rule-Based режим (для CI без API-ключей)**
-
-```bash
-export DEMO_MODE="true"
-python cli.py --dir artifacts/
+# Режим 4: Мгновенный оффлайн Rule-Based режим (для CI без запущенной LLM)
+DEMO_MODE="true" python cli.py --dir artifacts/
 ```
 
 ## Пример вывода в консоли и CI
@@ -92,7 +73,7 @@ python cli.py --dir artifacts/
 ```text
 === AI ОТЧЁТ О ПАДЕНИИ ТЕСТА ===
 Тест:         test_loan_apply
-Модель/режим: Ollama Local (qwen2.5-coder:latest)
+Модель/режим: Ollama Local Zero-Egress (qwen2.5-coder:latest)
 Категория:    LOCATOR_CHANGED (уверенность: 95%)
 Flaky-тест:   Нет
 Причина:      Изменение атрибута id кнопки с 'submit-loan-request' на 'btn-send-loan-app'.
