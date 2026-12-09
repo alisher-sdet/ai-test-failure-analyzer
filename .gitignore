@@ -8,3 +8,6 @@ __pycache__/
 dist/
 .DS_Store
 artifacts/*.log
+artifacts/*.html
+artifacts/*.xml
+artifacts/*.png
